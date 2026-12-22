@@ -1,0 +1,85 @@
+
+name: Security Scan
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy - SCA
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build Docker image
+        run: docker build -t myapp:latest .
+
+      - name: Export Docker image
+        run: docker save myapp:latest -o myapp.tar
+
+      - name: Run Trivy
+        run: |
+          mkdir -p reports
+
+          docker run --rm \
+            -v "$PWD/myapp.tar:/image.tar:ro" \
+            -v "$PWD/reports:/reports" \
+            aquasec/trivy:latest image \
+            --input /image.tar \
+            --format table \
+            --output /reports/trivy_report.txt \
+            --exit-code 0
+
+          cat reports/trivy_report.txt
+
+      - name: Upload Trivy report
+        uses: actions/upload-artifact@v6
+        with:
+          name: trivy-report
+          path: reports/trivy_report.txt
+
+  semgrep:
+    name: Semgrep - SAST
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run Semgrep
+        run: |
+          mkdir -p reports
+
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/reports:/reports" \
+            semgrep/semgrep:latest semgrep scan \
+            --config p/default \
+            --config p/security-audit \
+            --config p/java \
+            --config p/owasp-top-ten \
+            --config p/cwe-top-25 \
+            --text \
+            --output /reports/semgrep_report.txt \
+            /src
+
+          cat reports/semgrep_report.txt
+
+      - name: Upload Semgrep report
+        uses: actions/upload-artifact@v6
+        with:
+          name: semgrep-report
+          path: reports/semgrep_report.txt
